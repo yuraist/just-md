@@ -250,11 +250,7 @@ final class MarkdownTextView: NSTextView {
             guard !snippets.isEmpty else { return }
             let ns = string as NSString
             let safe = NSRange(location: min(range.location, ns.length), length: 0)
-            let atLineStart = safe.location == 0 || ns.character(at: safe.location - 1) == 0x0A
-            let atLineEnd = safe.location >= ns.length || ns.character(at: safe.location) == 0x0A
-            var text = snippets.joined(separator: "\n\n")
-            if !atLineStart { text = "\n\n" + text }
-            text += atLineEnd ? "\n" : "\n\n"
+            let text = MarkdownEditing.embedBlock(snippets, in: ns, at: safe.location)
             apply(TextEdit(range: safe, replacement: text,
                            selection: NSRange(location: safe.location + (text as NSString).length, length: 0)))
         } catch AttachmentImporter.ImportError.noAccess(let folder) where attempt == 0 {

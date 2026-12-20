@@ -111,6 +111,12 @@ nonisolated final class MarkerVisibilityController: NSObject {
         activeRange = newActive
         invalidate(oldActive)
         invalidate(newActive)
+        // Revealing or hiding a rendered block (table, image, code fence)
+        // changes line heights, so everything below it moves: redraw the
+        // visible area, not only the two paragraphs.
+        for container in layoutManager?.textContainers ?? [] {
+            if let view = container.textView { view.setNeedsDisplay(view.visibleRect) }
+        }
     }
 
     /// Regenerates glyphs for `range` so hidden/visible state is recomputed.

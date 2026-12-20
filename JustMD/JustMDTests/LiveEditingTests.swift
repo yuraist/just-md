@@ -35,6 +35,20 @@ struct MarkdownEditingTests {
         #expect(try #require(newline("- a\n  - ", at: 8)).0 == "- a\n- ")
     }
 
+    @Test("embeds become their own paragraph")
+    func embedBlock() {
+        let img = ["![a](assets/a.png)"]
+        func insert(_ text: String, at loc: Int) -> String {
+            let ns = text as NSString
+            return ns.replacingCharacters(in: NSRange(location: loc, length: 0),
+                                          with: MarkdownEditing.embedBlock(img, in: ns, at: loc))
+        }
+        #expect(insert("", at: 0) == "![a](assets/a.png)\n")
+        #expect(insert("Intro:\n", at: 7) == "Intro:\n\n![a](assets/a.png)\n")
+        #expect(insert("Intro:\n\n", at: 8) == "Intro:\n\n![a](assets/a.png)\n")
+        #expect(insert("Intro: more", at: 6) == "Intro:\n\n![a](assets/a.png)\n\n more")
+    }
+
     @Test("Return outside lists falls back to a plain newline")
     func plainParagraph() {
         #expect(newline("Hello", at: 5) == nil)

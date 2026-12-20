@@ -117,6 +117,26 @@ nonisolated enum MarkdownEditing {
         return NSRange(location: start, length: contentsEnd - start)
     }
 
+    // MARK: Embeds
+
+    /// Text that inserts `snippets` (image or file links) at `location` as a
+    /// block of their own: blank lines separate them from surrounding text, so
+    /// an image is an image-only paragraph and renders inline.
+    static func embedBlock(_ snippets: [String], in text: NSString, at location: Int) -> String {
+        let loc = min(max(0, location), text.length)
+        var block = snippets.joined(separator: "\n\n")
+        if loc > 0 {
+            if text.character(at: loc - 1) != 0x0A {
+                block = "\n\n" + block                  // mid-line: end the paragraph
+            } else if loc > 1, text.character(at: loc - 2) != 0x0A {
+                block = "\n" + block                     // line start right under text
+            }
+        }
+        let atLineEnd = loc >= text.length || text.character(at: loc) == 0x0A
+        block += atLineEnd ? "\n" : "\n\n"
+        return block
+    }
+
     // MARK: Return
 
     /// Return inside a list item or quote: continue the structure on the new
