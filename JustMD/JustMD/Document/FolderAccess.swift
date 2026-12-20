@@ -67,21 +67,28 @@ final class FolderAccess {
 
     /// Asks the user to allow `folder` through an open panel (a sheet on
     /// `window` when given) and stores the resulting bookmark.
-    func requestGrant(for folder: URL, from window: NSWindow?, completion: @escaping @MainActor (Bool) -> Void) {
+    func requestGrant(
+        for folder: URL,
+        from window: NSWindow?,
+        message: String = "Allow JustMD to show images from this folder.",
+        completion: @escaping @MainActor (Bool) -> Void
+    ) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.directoryURL = folder
         panel.prompt = "Allow"
-        panel.message = "Allow JustMD to show images from this folder."
+        panel.message = message
         let handler: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             MainActor.assumeIsolated {
                 guard let self, response == .OK, let url = panel.url else {
                     completion(false)
                     return
                 }
-                completion(self.store(grantFor: url))
+                let stored = self.store(grantFor: url)
+                if stored { MediaCache.shared.resetFailures() }
+                completion(stored)
             }
         }
         if let window {

@@ -114,7 +114,10 @@ nonisolated final class MarkdownParser: Sendable {
         _ = MarkdownParser.extensionsRegistered
     }
 
-    func parse(_ source: String) -> ParsedMarkdown {
+    func parse(_ original: String) -> ParsedMarkdown {
+        // Front matter is metadata, not Markdown: parse it as blank lines
+        // (same length, so every range below stays valid for `original`).
+        let source = FrontMatter.blanked(original)
         guard !source.isEmpty else {
             return ParsedMarkdown(blocks: [])
         }

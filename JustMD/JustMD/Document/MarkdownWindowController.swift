@@ -1,34 +1,77 @@
 import AppKit
 
-final class MarkdownWindowController: NSWindowController, NSToolbarDelegate {
+/// A writing window: the folder sidebar on the left and the note on the
+/// right. Choosing another note in the sidebar swaps the document shown in
+/// this window (the previous one is saved and closed), so browsing a folder
+/// doesn't pile up windows. A window can also show no note yet (after Open
+/// Folder…), with the sidebar ready to pick one.
+final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate {
 
     private static let readToggleID = NSToolbarItem.Identifier("com.justmd.readToggle")
+    private static let sidebarVisibleKey = "com.justmd.sidebarVisible"
 
     /// Top-left of the most recently placed document window; each new window
     /// cascades from it instead of landing exactly on top of the last one.
     private static var nextCascadePoint = NSPoint.zero
 
-    init(document: MarkdownDocument) {
+    /// Windows without a document have no owner to keep them alive.
+    private static var openControllers: Set<MarkdownWindowController> = []
+
+    private let splitViewController = NSSplitViewController()
+    private let sidebar = SidebarViewController()
+    private var sidebarItem: NSSplitViewItem!
+    private var contentItem: NSSplitViewItem!
+
+    /// The editor of the note shown, if any.
+    private(set) var documentViewController: DocumentViewController?
+
+    convenience init(document: MarkdownDocument) {
+        self.init(markdownDocument: document)
+    }
+
+    init(markdownDocument document: MarkdownDocument?) {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+            contentRect: NSRect(x: 0, y: 0, width: 1060, height: 720),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
+        window.titleVisibility = .visible
         window.isReleasedWhenClosed = false
-        window.toolbarStyle = .unifiedCompact
+        window.toolbarStyle = .unified
+        window.minSize = NSSize(width: 480, height: 320)
         window.center()
         Self.nextCascadePoint = window.cascadeTopLeft(from: Self.nextCascadePoint)
         super.init(window: window)
-        self.contentViewController = DocumentViewController(document: document)
+        window.delegate = self
+
+        sidebar.delegate = self
+        sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
+        sidebarItem.minimumThickness = 180
+        sidebarItem.maximumThickness = 420
+        sidebarItem.canCollapse = true
+        sidebarItem.isCollapsed = UserDefaults.standard.object(forKey: Self.sidebarVisibleKey) as? Bool == false
+        splitViewController.addSplitViewItem(sidebarItem)
+
+        let placeholder = EmptyNoteViewController()
+        contentItem = NSSplitViewItem(viewController: placeholder)
+        contentItem.minimumThickness = 320
+        splitViewController.addSplitViewItem(contentItem)
+        splitViewController.splitView.autosaveName = "com.justmd.split"
+        self.contentViewController = splitViewController
 
         let toolbar = NSToolbar(identifier: "com.justmd.document-toolbar")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
+
+        if let document {
+            install(document)
+        } else {
+            window.title = "JustMD"
+        }
+        Self.openControllers.insert(self)
 
         NotificationCenter.default.addObserver(
             self,
@@ -44,6 +87,14 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate {
         NotificationCenter.default.removeObserver(self)
     }
 
+    /// A window with only the sidebar, for browsing a folder.
+    @discardableResult
+    static func showLibraryWindow() -> MarkdownWindowController {
+        let controller = MarkdownWindowController(markdownDocument: nil)
+        controller.showWindow(nil)
+        return controller
+    }
+
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         // A document on screen is what the Welcome window exists to produce;
@@ -53,14 +104,119 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate {
         }
     }
 
+    override func windowTitle(forDocumentDisplayName displayName: String) -> String {
+        (displayName as NSString).deletingPathExtension
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        UserDefaults.standard.set(!sidebarItem.isCollapsed, forKey: Self.sidebarVisibleKey)
+        Self.openControllers.remove(self)
+    }
+
+    // MARK: - Showing a note
+
+    private func install(_ document: MarkdownDocument) {
+        let controller = DocumentViewController(document: document)
+        _ = controller.view
+        documentViewController = controller
+        let item = NSSplitViewItem(viewController: controller)
+        item.minimumThickness = 320
+        splitViewController.removeSplitViewItem(contentItem)
+        splitViewController.addSplitViewItem(item)
+        contentItem = item
+        sidebar.reveal(document.fileURL)
+        window?.makeFirstResponder(controller.textView)
+        updateToolbar()
+    }
+
+    /// Shows the note at `url` in this window, unless another window already
+    /// has it open (then that window comes forward).
+    func openNote(at url: URL) {
+        let controller = NSDocumentController.shared
+        if let existing = controller.document(for: url) {
+            if existing === document { return }
+            if let other = existing.windowControllers.first(where: { $0 !== self }) {
+                other.showWindow(nil)
+                sidebar.reveal((document as? NSDocument)?.fileURL)
+                return
+            }
+        }
+        controller.openDocument(withContentsOf: url, display: false) { [weak self] document, _, error in
+            guard let self else { return }
+            if let error {
+                self.presentError(error)
+                return
+            }
+            guard let markdown = document as? MarkdownDocument else { return }
+            self.switchTo(markdown)
+        }
+    }
+
+    private func switchTo(_ newDocument: MarkdownDocument) {
+        if let other = newDocument.windowControllers.first(where: { $0 !== self }) {
+            other.showWindow(nil)
+            return
+        }
+        let old = document as? MarkdownDocument
+        old?.removeWindowController(self)
+        newDocument.addWindowController(self)
+        install(newDocument)
+        synchronizeWindowTitleWithDocumentName()
+        if let old, old.windowControllers.isEmpty {
+            Self.closeDetached(old)
+        }
+    }
+
+    /// Saves (autosave in place) and closes a note no window shows anymore.
+    /// An untitled note with text gets its own window instead of vanishing.
+    private static func closeDetached(_ document: MarkdownDocument) {
+        if document.fileURL == nil {
+            if document.text.isEmpty {
+                document.close()
+            } else {
+                document.makeWindowControllers()
+                document.showWindows()
+            }
+            return
+        }
+        if document.hasUnautosavedChanges || document.isDocumentEdited {
+            document.autosave(withImplicitCancellability: false) { _ in
+                document.close()
+            }
+        } else {
+            document.close()
+        }
+    }
+
+    // MARK: - Sidebar
+
+    @objc func toggleLibrarySidebar(_ sender: Any?) {
+        sidebarItem.animator().isCollapsed.toggle()
+    }
+
+    @objc func newNoteInLibrary(_ sender: Any?) {
+        if sidebarItem.isCollapsed { sidebarItem.isCollapsed = false }
+        sidebar.newNote(sender)
+    }
+
+    @objc func newJournalEntry(_ sender: Any?) {
+        if sidebarItem.isCollapsed { sidebarItem.isCollapsed = false }
+        sidebar.newJournalEntry(sender)
+    }
+
+    @objc func openFolderInSidebar(_ sender: Any?) {
+        if sidebarItem.isCollapsed { sidebarItem.isCollapsed = false }
+        sidebar.addFolder(sender)
+    }
+
     // MARK: - NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, Self.readToggleID]
+        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.readToggleID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, Self.readToggleID]
+        toolbarDefaultItemIdentifiers(toolbar)
     }
 
     func toolbar(
@@ -78,11 +234,13 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate {
     }
 
     @objc private func readModeDidChange(_ note: Notification) {
-        guard let vc = note.object as? DocumentViewController,
-              vc === contentViewController,
-              let item = window?.toolbar?.items.first(where: { $0.itemIdentifier == Self.readToggleID })
-        else { return }
-        configure(item, isReadMode: vc.isReadMode)
+        guard let vc = note.object as? DocumentViewController, vc === documentViewController else { return }
+        updateToolbar()
+    }
+
+    private func updateToolbar() {
+        guard let item = window?.toolbar?.items.first(where: { $0.itemIdentifier == Self.readToggleID }) else { return }
+        configure(item, isReadMode: documentViewController?.isReadMode ?? false)
     }
 
     private func configure(_ item: NSToolbarItem, isReadMode: Bool) {
@@ -92,5 +250,61 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate {
             systemSymbolName: isReadMode ? "pencil" : "book",
             accessibilityDescription: item.label
         )
+    }
+}
+
+extension MarkdownWindowController: SidebarViewControllerDelegate {
+    func sidebar(_ sidebar: SidebarViewController, didSelectNoteAt url: URL) {
+        openNote(at: url)
+    }
+
+    func sidebar(_ sidebar: SidebarViewController, willRemoveItemsAt urls: [URL]) {
+        // Close notes that are about to go to the Trash.
+        for document in NSDocumentController.shared.documents {
+            guard let fileURL = document.fileURL,
+                  urls.contains(where: { AttachmentImporter.isInside(fileURL, folder: $0) }) else { continue }
+            if document === self.document {
+                document.removeWindowController(self)
+                showEmptyState()
+                synchronizeWindowTitleWithDocumentName()
+            }
+            document.close()
+        }
+    }
+
+    private func showEmptyState() {
+        documentViewController = nil
+        let item = NSSplitViewItem(viewController: EmptyNoteViewController())
+        splitViewController.removeSplitViewItem(contentItem)
+        splitViewController.addSplitViewItem(item)
+        contentItem = item
+        window?.title = "JustMD"
+        window?.subtitle = ""
+    }
+}
+
+extension MarkdownWindowController: NSMenuItemValidation {
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(toggleLibrarySidebar(_:)) {
+            menuItem.title = sidebarItem.isCollapsed ? "Show Sidebar" : "Hide Sidebar"
+        }
+        return true
+    }
+}
+
+/// Shown in a window that has no note open yet.
+final class EmptyNoteViewController: NSViewController {
+    override func loadView() {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 500))
+        let label = NSTextField(labelWithString: "Choose a note in the sidebar, or create one with the + button.")
+        label.textColor = .tertiaryLabelColor
+        label.font = .systemFont(ofSize: 14)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+        self.view = view
     }
 }

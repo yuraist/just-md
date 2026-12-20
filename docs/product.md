@@ -5,9 +5,11 @@ A minimalist native macOS markdown editor. Like Microsoft Word, but for markdown
 ## What it does
 
 - **Open `.md` files.** Double-click in Finder, drag onto the app, or use `File → Open`. Also `.markdown`, `.mdown`, `.mkd`.
-- **One window per file.** No tabs, no file browser, no sidebars. Multi-window is native macOS behavior.
+- **One window per file, with an optional library sidebar.** `File → Open Folder…` (`⇧⌘O`) adds a folder to the sidebar, which mirrors the real folders and files on disk and follows changes made in Finder. Clicking a note opens it in the same window. New notes, daily journal entries (`⌥⌘J`, named `yyyy-MM-dd.md`), folders, rename, drag-to-move and Move to Trash all act on the real files. `⌃⌘S` hides the sidebar.
 - **Autosaves.** Edits persist automatically — no `⌘S` required. File versions work via `File → Revert To ▸`.
-- **Renders markdown inline.** Headings, bold, italic, strikethrough, links, inline code, fenced code blocks with syntax highlighting, lists, blockquotes, tables — all styled as you type.
+- **Renders markdown inline, in one mode.** Headings, bold, italic, strikethrough, ==highlights==, links, footnotes, inline code, fenced code blocks with syntax highlighting, lists, blockquotes and front matter are styled as you type. Tables and images render as real tables and pictures in the editor; the source appears when the caret enters them. Checkboxes and bullets always render, and a click toggles a checkbox.
+- **List editing.** Return continues a list, task list, numbered list or quote; Return on an empty item ends the list or outdents it; Tab and Shift-Tab nest items.
+- **Images and media.** Drop or paste an image, video, audio file or PDF: it is copied into an `assets` folder next to the note and linked with a relative path. Videos and PDFs show a thumbnail; double-click opens the file.
 - **Quick formatting.** `⌘B` wraps the selection in `**…**`. `⌘I` wraps in `*…*`.
 - **Themes.** Five builtin presets (Follow System, White, Sepia, Gray, Black) plus custom presets with a six-color palette. Import/export `.justmd-theme` JSON files to share with friends.
 - **Typography.** Serif / Sans / Mono font families, adjustable size (`⌘+` / `⌘−` / `⌘0`), line height, and reading width (the text column is centered when the window is wider).
@@ -15,7 +17,6 @@ A minimalist native macOS markdown editor. Like Microsoft Word, but for markdown
 
 ## What it doesn't do (on purpose)
 
-- No file browser or sidebar — use Finder.
 - No cloud sync — files live where you put them.
 - No tabs — one window per file, like a real document.
 - No tag system, no project management, no plugins.

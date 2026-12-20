@@ -15,7 +15,7 @@ final class WelcomeWindowController: NSWindowController {
 
     private init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 400),
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 400),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -32,7 +32,13 @@ final class WelcomeWindowController: NSWindowController {
             onNew: { [weak self] in self?.handleNew() },
             onOpen: { [weak self] in self?.handleOpen() },
             onOpenURL: { [weak self] url in self?.handleOpenURL(url) },
-            onSupport: { SupportWindowController.shared.showWindow(nil) }
+            onSupport: { SupportWindowController.shared.showWindow(nil) },
+            onOpenFolder: { [weak self] in self?.handleOpenFolder() },
+            onOpenFolderURL: { [weak self] url in
+                LibraryStore.shared.add(url)
+                MarkdownWindowController.showLibraryWindow()
+                self?.window?.close()
+            }
         )
         window.contentView = NSHostingView(rootView: view)
     }
@@ -60,6 +66,14 @@ final class WelcomeWindowController: NSWindowController {
             panel.beginSheetModal(for: window, completionHandler: handler)
         } else {
             panel.begin(completionHandler: handler)
+        }
+    }
+
+    private func handleOpenFolder() {
+        LibraryStore.shared.chooseFolder(from: window) { [weak self] url in
+            guard url != nil else { return }
+            MarkdownWindowController.showLibraryWindow()
+            self?.window?.close()
         }
     }
 

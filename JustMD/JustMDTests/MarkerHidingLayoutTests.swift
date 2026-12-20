@@ -80,7 +80,7 @@ struct MarkerHidingLayoutTests {
         return ids[0]
     }
 
-    @Test("list dash renders as a bullet glyph off the active paragraph")
+    @Test("list dash renders as a bullet glyph, also on the active paragraph")
     func bulletSubstitution() throws {
         let text = "- one\n\npara"
         let (view, _) = makeEditor(text)
@@ -93,10 +93,11 @@ struct MarkerHidingLayoutTests {
         lm.ensureLayout(for: container)
         #expect(lm.cgGlyph(at: lm.glyphIndexForCharacter(at: 0)) == bullet)
 
-        // The active paragraph shows the raw dash again.
+        // The bullet stays a bullet while the caret is on the item, as in
+        // iA Writer and Bear.
         view.setSelectedRange(NSRange(location: 1, length: 0))
         lm.ensureLayout(for: container)
-        #expect(lm.cgGlyph(at: lm.glyphIndexForCharacter(at: 0)) != bullet)
+        #expect(lm.cgGlyph(at: lm.glyphIndexForCharacter(at: 0)) == bullet)
     }
 
     @Test("task dash renders as the checkbox glyph; bracket tail hides")
@@ -146,7 +147,7 @@ struct MarkerHidingLayoutTests {
         #expect(storage.string == "- [ ] open\n- [ ] done")
     }
 
-    @Test("checkbox hit test finds the box off the active line and misses elsewhere")
+    @Test("checkbox hit test finds the box on any line and misses the text")
     func checkboxHitTest() throws {
         let text = "- [ ] open\n\npara"
         let (view, _) = makeEditor(text)
@@ -170,10 +171,10 @@ struct MarkerHidingLayoutTests {
         let textPoint = NSPoint(x: textRect.midX + inset.x, y: textRect.midY + inset.y)
         #expect(view.checkboxDashIndex(at: textPoint) == nil)
 
-        // With the caret on the task line the raw markdown shows — no hit.
+        // The checkbox stays clickable with the caret on the task line.
         view.setSelectedRange(NSRange(location: 2, length: 0))
         lm.ensureLayout(for: container)
-        #expect(view.checkboxDashIndex(at: boxPoint) == nil)
+        #expect(view.checkboxDashIndex(at: boxPoint) == 0)
     }
 
     @Test("quote bar geometry sits on the quote line, not the blank line above")

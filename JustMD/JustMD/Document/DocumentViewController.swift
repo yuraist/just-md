@@ -45,6 +45,11 @@ final class DocumentViewController: NSViewController {
         storage.highlightContext = makeContext()
 
         let textView = MarkdownTextView(storage: storage)
+        textView.documentURLProvider = { [weak document] in document?.fileURL }
+        textView.blockRenderer.context = storage.highlightContext
+        if let folder = document.fileURL?.deletingLastPathComponent() {
+            FolderAccess.shared.activateGrant(for: folder)
+        }
         textView.frame = scroll.contentView.bounds
         textView.minSize = NSSize(width: 0, height: scroll.contentView.bounds.height)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -100,6 +105,31 @@ final class DocumentViewController: NSViewController {
         )
 
         rebuildContext()
+        updateStatistics()
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        updateStatistics()
+    }
+
+    // MARK: - Word count
+
+    private var statisticsWork: DispatchWorkItem?
+
+    fileprivate func scheduleStatisticsUpdate() {
+        statisticsWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.updateStatistics() }
+        statisticsWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
+
+    /// Word count and reading time as the window subtitle.
+    private func updateStatistics() {
+        guard let window = view.window,
+              (window.windowController as? MarkdownWindowController)?.documentViewController === self else { return }
+        let stats = TextStatistics(markdown: document.text)
+        window.subtitle = stats.summary
     }
 
     @objc private func contentFrameDidChange() {
@@ -193,6 +223,29 @@ final class DocumentViewController: NSViewController {
         self.readTextView = readView
         applyReadingWidth()
         return readView
+    }
+
+    /// Read mode: a clicked checkbox flips `[ ]`/`[x]` in the source (through
+    /// the editor, so it is undoable) and the page re-renders in place.
+    private func toggleTask(atLine line: Int) {
+        guard let textView, line >= 1 else { return }
+        let ns = textView.string as NSString
+        var location = 0
+        var current = 1
+        while current < line, location < ns.length {
+            location = NSMaxRange(ns.lineRange(for: NSRange(location: location, length: 0)))
+            current += 1
+        }
+        guard location < ns.length else { return }
+        var dash = location
+        while dash < ns.length, [0x20, 0x09, 0x3E].contains(ns.character(at: dash)) { dash += 1 }
+        guard textView.toggleTaskCheckbox(atDash: dash) else { return }
+        let origin = scrollView?.contentView.bounds.origin
+        renderReadView()
+        if let origin, let scrollView {
+            scrollView.contentView.scroll(to: origin)
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
     }
 
     private func renderReadView() {
@@ -291,8 +344,13 @@ final class DocumentViewController: NSViewController {
                 .backgroundColor: selection
             ]
         }
+        if let accent = NSColor.fromHex(palette.accent) {
+            textView?.insertionPointColor = accent
+        }
+        textView?.blockRenderer.context = storage.highlightContext
         applyReadingWidth()
         storage.applyHighlightingNow()
+        textView?.refreshRenderedBlocks()
         if isReadMode { renderReadView() }
     }
 
@@ -321,6 +379,10 @@ extension DocumentViewController: NSTextViewDelegate {
     /// Read-mode links: the "Allow access to folder…" placeholder link asks
     /// for a folder grant and re-renders; every other link opens normally.
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        if let line = MarkdownReadRenderer.taskLine(fromLink: link) {
+            toggleTask(atLine: line)
+            return true
+        }
         guard let folder = FolderAccess.folder(fromGrantLink: link) else { return false }
         FolderAccess.shared.requestGrant(for: folder, from: view.window) { [weak self] granted in
             guard granted, let self, self.isReadMode else { return }
@@ -351,6 +413,7 @@ extension DocumentViewController: NSTextStorageDelegate {
         // The delegate is invoked on the main thread inside processEditing.
         MainActor.assumeIsolated {
             self.document.text = snapshot
+            self.scheduleStatisticsUpdate()
             // Change counting is left to the document's undo manager (the text
             // view registers every edit there, so ⌘Z back to the saved state
             // reads as clean). An explicit changeDone here would make every

@@ -14,11 +14,16 @@ Switch to **Read mode** (⇧⌘E) for rendered tables, checkboxes, and local ima
 - Markdown formatting shortcuts, clickable task lists, and code highlighting.
 - Edit and Read modes, printing, and PDF export.
 - Built-in themes and custom themes you can import and export.
+- Live editing: tables, images, video and PDF thumbnails, checkboxes and bullets render right in the editor; the Markdown source shows only on the line you edit.
+- Lists continue on Return, Tab and Shift-Tab nest items, and checkboxes toggle with a click in both modes.
+- A sidebar that opens folders and mirrors the files and subfolders on disk, with new notes, daily journal entries, rename, move and trash.
+- Dropped or pasted images and files are copied into an `assets` folder next to the note and linked with a relative path.
+- Front matter, ==highlights==, footnotes, and a word count with reading time.
 - Local images in Read mode, with explicit folder access under the macOS sandbox.
 
 **Release status:** version 1.0 is available on the App Store (verified September 12, 2026). The `master` branch contains work for 1.1, including an optional newsletter signup and a “Buy me a coffee” in-app purchase for the App Store build. Those additions are not part of the published 1.0 release.
 
-See [known issues](docs/known-issues.md) for current limitations, including remote images, large-document resizing, and table editing. Product scope and shortcuts are in [docs/product.md](docs/product.md).
+See [known issues](docs/known-issues.md) for current limitations, including large-document resizing and IME edge cases. Product scope and shortcuts are in [docs/product.md](docs/product.md).
 
 ## Requirements
 
@@ -59,8 +64,9 @@ AppKit document-based app (`NSDocument` per file) with SwiftUI for the Welcome a
 | Module | Role |
 |---|---|
 | `App/` | `@main` AppDelegate; menu wiring (Format, View → Reading Mode + Theme, Show Welcome). |
-| `Document/` | `MarkdownDocument: NSDocument`, window controller (Read/Edit toolbar), view controller. Autosave + versions via `NSDocument`. |
-| `Editor/` | `NSTextStorage` subclass with incremental highlighting (`BlockDiff` restyles only the edited window). `MarkerVisibilityController` hides syntax glyphs off the active paragraph. `MarkdownLayoutManager` draws HR rules and quote bars. `swift-cmark` for GFM parsing, `Highlightr` (cached, async) for fenced-code tokens. |
+| `Document/` | `MarkdownDocument: NSDocument`, window controller (sidebar split view, Read/Edit toolbar), view controller. Autosave + versions via `NSDocument`. `AttachmentImporter` copies dropped media into `assets/`. |
+| `Library/` | `LibraryStore` (folder roots as security-scoped bookmarks, FSEvents watching) and `SidebarViewController` (outline of the real file tree, file operations through `NSFileCoordinator`). |
+| `Editor/` | `NSTextStorage` subclass with incremental highlighting (`BlockDiff` restyles only the edited window). `MarkerVisibilityController` hides syntax glyphs off the active paragraph. `MarkdownLayoutManager` draws HR rules, quote bars, code panels and rendered blocks (`InlineBlockRenderer`: tables, images, media cards); a line-fragment delegate gives a rendered block its height. `MarkdownEditing` holds the list, indent and formatting logic. `swift-cmark` for GFM parsing, `Highlightr` (cached, async) for fenced-code tokens. |
 | `Reader/` | `MarkdownReadRenderer` — AST → display attributed string: real `NSTextTable` grids, checkboxes, inline images. |
 | `Theme/` | `Theme` / `Palette` Codable models; builtin + user presets; `.justmd-theme` JSON export/import. |
 | `Welcome/` | SwiftUI Welcome window: New / Open / Drop / Recent. |

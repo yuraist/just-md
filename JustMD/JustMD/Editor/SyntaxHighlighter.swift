@@ -18,6 +18,31 @@ nonisolated enum MarkdownAttribute {
     /// Tagged on a table's alignment row (`|---|---|`); hidden off the active
     /// paragraph and drawn as a horizontal rule by the layout manager.
     static let tableSeparator = NSAttributedString.Key("com.justmd.tableSeparator")
+    /// Hidden on every paragraph, including the active one (the ` [x]` of a
+    /// task item: the checkbox stands in for it while editing too).
+    static let alwaysHidden = NSAttributedString.Key("com.justmd.alwaysHidden")
+    /// A `RenderedBlock` drawn in place of its (hidden) source off the active
+    /// paragraph: image-only paragraphs and tables.
+    static let renderedBlock = NSAttributedString.Key("com.justmd.renderedBlock")
+    /// Whole fenced code block; the layout manager draws its rounded panel.
+    static let codeBlock = NSAttributedString.Key("com.justmd.codeBlock")
+    /// A code fence line; collapsed to a sliver while hidden.
+    static let codeFence = NSAttributedString.Key("com.justmd.codeFence")
+    /// YAML front matter.
+    static let frontMatter = NSAttributedString.Key("com.justmd.frontMatter")
+}
+
+/// Heading sizes as a multiple of the body size: a typographic scale that
+/// reads like an article rather than a stack of bold lines.
+nonisolated enum HeadingScale {
+    static func size(level: Int, base: CGFloat) -> CGFloat {
+        let factors: [CGFloat] = [1.85, 1.5, 1.25, 1.1, 1.0, 0.92]
+        return (base * factors[min(max(level, 1), 6) - 1]).rounded()
+    }
+
+    static func spacingBefore(level: Int, base: CGFloat) -> CGFloat {
+        level <= 2 ? base * 1.1 : base * 0.6
+    }
 }
 
 nonisolated struct HighlightContext {
@@ -133,6 +158,8 @@ nonisolated final class SyntaxHighlighter {
         // syntax characters (`#`, `*`, `_`, `~`, link URL, code fences, etc.)
         // visually recessive — similar to iA Writer. The layout layer hides
         // them entirely off the active paragraph.
+        applyExtras(blocks: doc.blocks, window: window, source: source as NSString,
+                    storage: storage, context: context)
         storage.enumerateAttribute(MarkdownAttribute.marker, in: window, options: []) { value, range, _ in
             guard value as? Bool == true else { return }
             storage.addAttribute(.foregroundColor, value: context.secondaryColor, range: range)
@@ -162,6 +189,9 @@ nonisolated final class SyntaxHighlighter {
         return [.font: ctx.baseFont, .foregroundColor: ctx.textColor, .paragraphStyle: ctx.proseParagraphStyle()]
     }
 
+    /// Horizontal padding between a code panel's edge and its text.
+    static let codePanelInset: CGFloat = 14
+
     private func codeParagraphStyle(_ ctx: HighlightContext) -> NSMutableParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.lineHeightMultiple = ctx.codeLineHeightMultiple
@@ -171,11 +201,18 @@ nonisolated final class SyntaxHighlighter {
     private func applyBlock(_ block: Block, source: String, storage: NSTextStorage, context: HighlightContext) {
         switch block {
         case .heading(let level, let range, let markerRange):
-            let size = context.baseFont.pointSize + CGFloat(max(0, 8 - level)) * 2
+            let size = HeadingScale.size(level: level, base: context.baseFont.pointSize)
             let resized = NSFont(descriptor: context.baseFont.fontDescriptor, size: size) ?? context.baseFont
             let bold = font(resized, addingTraits: .bold)
             if NSMaxRange(range) <= storage.length {
                 storage.addAttribute(.font, value: bold, range: range)
+                let style = context.proseParagraphStyle()
+                style.lineHeightMultiple = min(context.lineHeightMultiple, 1.25)
+                style.paragraphSpacingBefore = HeadingScale.spacingBefore(level: level, base: context.baseFont.pointSize)
+                storage.addAttribute(.paragraphStyle, value: style, range: range)
+                if level == 6 {
+                    storage.addAttribute(.foregroundColor, value: context.secondaryColor, range: range)
+                }
             }
             if NSMaxRange(markerRange) <= storage.length {
                 storage.addAttribute(MarkdownAttribute.marker, value: true, range: markerRange)
@@ -188,20 +225,19 @@ nonisolated final class SyntaxHighlighter {
         case .codeBlock(let language, let range, let contentRange, let fenceRanges):
             if NSMaxRange(range) <= storage.length {
                 storage.addAttribute(.font, value: context.codeFont, range: range)
-                storage.addAttribute(.backgroundColor, value: context.codeBackground, range: range)
-                storage.addAttribute(.paragraphStyle, value: codeParagraphStyle(context), range: range)
+                // The panel behind the block is drawn by the layout manager
+                // (rounded, full column width) instead of a per-line
+                // background color.
+                storage.addAttribute(MarkdownAttribute.codeBlock, value: true, range: range)
+                let style = codeParagraphStyle(context)
+                style.firstLineHeadIndent = Self.codePanelInset
+                style.headIndent = Self.codePanelInset
+                style.tailIndent = -Self.codePanelInset
+                storage.addAttribute(.paragraphStyle, value: style, range: range)
             }
             for fenceRange in fenceRanges where NSMaxRange(fenceRange) <= storage.length {
                 storage.addAttribute(MarkdownAttribute.marker, value: true, range: fenceRange)
-                // Hidden fence lines must not paint an empty background band —
-                // including their trailing newline, which alone is enough for
-                // TextKit to fill the whole line fragment.
-                var clear = fenceRange
-                if NSMaxRange(clear) < storage.length,
-                   (storage.string as NSString).character(at: NSMaxRange(clear)) == 0x0A {
-                    clear.length += 1
-                }
-                storage.removeAttribute(.backgroundColor, range: clear)
+                storage.addAttribute(MarkdownAttribute.codeFence, value: true, range: fenceRange)
             }
             if let language, !language.isEmpty, NSMaxRange(contentRange) <= storage.length {
                 storage.addAttribute(MarkdownAttribute.codeLanguage, value: language, range: contentRange)
@@ -282,6 +318,7 @@ nonisolated final class SyntaxHighlighter {
                 storage.addAttribute(.font, value: context.codeFont, range: range)
                 storage.addAttribute(.paragraphStyle, value: codeParagraphStyle(context), range: range)
                 styleTable(in: range, source: source, storage: storage, context: context)
+                tagRenderedTable(range, source: source as NSString, storage: storage)
             }
 
         case .html:
@@ -292,8 +329,12 @@ nonisolated final class SyntaxHighlighter {
         switch block {
         case .heading, .paragraph, .blockQuote:
             let nsSource = source as NSString
-            for span in spans(for: block, source: nsSource) {
+            let blockSpans = spans(for: block, source: nsSource)
+            for span in blockSpans {
                 applySpan(span, storage: storage, context: context)
+            }
+            if case .paragraph(let range) = block {
+                tagRenderedImage(paragraph: range, spans: blockSpans, source: nsSource, storage: storage)
             }
         case .list(_, let items, _):
             // Per-item content (after the marker) gets the same treatment —
@@ -311,6 +352,99 @@ nonisolated final class SyntaxHighlighter {
             }
         default:
             break
+        }
+    }
+
+    // MARK: - Rendered blocks and extras
+
+    /// An image-only paragraph (`![alt](path)` alone on its line) renders as
+    /// the picture itself off the active paragraph.
+    private func tagRenderedImage(paragraph range: NSRange, spans: [InlineSpan], source ns: NSString, storage: NSTextStorage) {
+        guard spans.count == 1, case .image(let imageRange, let urlRange, let url, let alt) = spans[0],
+              NSMaxRange(range) <= storage.length else { return }
+        // The image must be the whole paragraph (apart from whitespace).
+        let text = ns.substring(with: range)
+        guard !text.contains("\n") else { return }
+        let before = ns.substring(with: NSRange(location: range.location, length: imageRange.location - range.location))
+        let after = ns.substring(with: NSRange(location: NSMaxRange(imageRange), length: NSMaxRange(range) - NSMaxRange(imageRange)))
+        guard before.trimmingCharacters(in: .whitespaces).isEmpty,
+              after.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        var destination = url?.relativeString ?? ""
+        if destination.isEmpty, urlRange.length > 0, NSMaxRange(urlRange) <= ns.length {
+            destination = ns.substring(with: urlRange)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "<> "))
+        }
+        guard !destination.isEmpty else { return }
+        storage.addAttribute(MarkdownAttribute.renderedBlock,
+                             value: RenderedBlock(kind: .image, source: destination, alt: alt),
+                             range: range)
+        storage.addAttribute(MarkdownAttribute.marker, value: true, range: range)
+    }
+
+    /// Tables render as a real grid off the active paragraph. Every row's
+    /// characters hide; the newlines stay so each row keeps its line (the
+    /// layout delegate collapses all but the first).
+    private func tagRenderedTable(_ range: NSRange, source ns: NSString, storage: NSTextStorage) {
+        var content = NSRange(location: range.location, length: min(NSMaxRange(range), ns.length) - range.location)
+        while content.length > 0, [0x0A, 0x0D].contains(ns.character(at: NSMaxRange(content) - 1)) {
+            content.length -= 1
+        }
+        guard content.length > 0 else { return }
+        let markdown = ns.substring(with: content)
+        storage.addAttribute(MarkdownAttribute.renderedBlock,
+                             value: RenderedBlock(kind: .table, source: markdown),
+                             range: content)
+        var loc = content.location
+        while loc < NSMaxRange(content) {
+            let line = MarkdownEditing.lineRange(in: ns, at: loc)
+            let clipped = NSIntersectionRange(line, content)
+            if clipped.length > 0 {
+                storage.addAttribute(MarkdownAttribute.marker, value: true, range: clipped)
+            }
+            let full = ns.lineRange(for: NSRange(location: loc, length: 0))
+            guard NSMaxRange(full) > loc else { break }
+            loc = NSMaxRange(full)
+        }
+    }
+
+    /// Front matter, `==highlights==` and footnote markers.
+    private func applyExtras(blocks: [Block], window: NSRange, source ns: NSString,
+                             storage: NSTextStorage, context: HighlightContext) {
+        if let front = FrontMatter.range(in: ns as String),
+           NSIntersectionRange(front, window).length > 0 || window.location == 0,
+           NSMaxRange(front) <= storage.length {
+            let small = NSFont(descriptor: context.codeFont.fontDescriptor,
+                               size: max(10, context.codeFont.pointSize * 0.9)) ?? context.codeFont
+            storage.addAttribute(.font, value: small, range: front)
+            storage.addAttribute(.foregroundColor, value: context.secondaryColor, range: front)
+            storage.addAttribute(MarkdownAttribute.frontMatter, value: true, range: front)
+            storage.addAttribute(.paragraphStyle, value: codeParagraphStyle(context), range: front)
+        }
+        let highlight = context.accentColor.withAlphaComponent(0.22)
+        for block in blocks {
+            let r = block.range
+            guard NSMaxRange(r) > window.location, r.location < NSMaxRange(window),
+                  NSMaxRange(r) <= storage.length else { continue }
+            switch block {
+            case .paragraph, .heading, .blockQuote, .list:
+                for match in HighlightMarks.matches(in: ns, range: r) {
+                    storage.addAttribute(.backgroundColor, value: highlight, range: match.content)
+                    storage.addAttribute(MarkdownAttribute.marker, value: true,
+                                         range: NSRange(location: match.range.location, length: 2))
+                    storage.addAttribute(MarkdownAttribute.marker, value: true,
+                                         range: NSRange(location: NSMaxRange(match.content), length: 2))
+                }
+                for ref in FootnoteMarks.references(in: ns, range: r) {
+                    storage.addAttribute(.foregroundColor, value: context.accentColor, range: ref)
+                    if let current = storage.attribute(.font, at: ref.location, effectiveRange: nil) as? NSFont {
+                        let smaller = NSFont(descriptor: current.fontDescriptor, size: current.pointSize * 0.8) ?? current
+                        storage.addAttribute(.font, value: smaller, range: ref)
+                        storage.addAttribute(.baselineOffset, value: current.pointSize * 0.3, range: ref)
+                    }
+                }
+            default:
+                break
+            }
         }
     }
 
@@ -361,7 +495,7 @@ nonisolated final class SyntaxHighlighter {
         )
         // Hide " [x]" between the checkbox and the trailing space.
         let tail = NSRange(location: dash + 1, length: (bracket + 3) - (dash + 1))
-        storage.addAttribute(MarkdownAttribute.marker, value: true, range: tail)
+        storage.addAttribute(MarkdownAttribute.alwaysHidden, value: true, range: tail)
     }
 
     /// Tags the leading `>` markers of every blockquote line so they hide off

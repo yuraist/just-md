@@ -4,6 +4,7 @@ import AppKit
 @testable import JustMD
 
 @Suite("Theme codable")
+@MainActor
 struct ThemeTests {
     @Test("decodes example .justmd-theme JSON")
     func decodes() throws {
@@ -40,6 +41,7 @@ struct ThemeTests {
 }
 
 @Suite("Palette color conversion")
+@MainActor
 struct PaletteColorTests {
     @Test("parses #RRGGBB hex into NSColor with correct components")
     func parsesRGB() throws {
@@ -86,6 +88,7 @@ struct PaletteColorTests {
 }
 
 @Suite("Builtin themes")
+@MainActor
 struct BuiltinThemesTests {
     @Test("loads all 5 builtin themes")
     func count() {
