@@ -7,7 +7,6 @@ import AppKit
 /// Folder…), with the sidebar ready to pick one.
 final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate {
 
-    private static let readToggleID = NSToolbarItem.Identifier("com.justmd.readToggle")
     private static let sidebarVisibleKey = "com.justmd.sidebarVisible"
 
     /// Top-left of the most recently placed document window; each new window
@@ -79,12 +78,6 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
         Self.openControllers.insert(self)
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(readModeDidChange(_:)),
-            name: DocumentViewController.readModeDidChangeNotification,
-            object: nil
-        )
         // Adding or removing a library folder changes the subtitle (and,
         // for a note that joins a library, the title).
         NotificationCenter.default.addObserver(
@@ -189,7 +182,6 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSW
         contentItem = item
         sidebar.reveal(document.fileURL)
         window?.makeFirstResponder(controller.textView)
-        updateToolbar()
     }
 
     /// Shows the note at `url` in this window, unless another window already
@@ -282,7 +274,7 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSW
     // MARK: - NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.readToggleID]
+        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -294,32 +286,7 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSW
         itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
-        guard itemIdentifier == Self.readToggleID else { return nil }
-        let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-        item.isBordered = true
-        item.action = #selector(DocumentViewController.toggleReadMode(_:))
-        item.target = nil
-        configure(item, isReadMode: false)
-        return item
-    }
-
-    @objc private func readModeDidChange(_ note: Notification) {
-        guard let vc = note.object as? DocumentViewController, vc === documentViewController else { return }
-        updateToolbar()
-    }
-
-    private func updateToolbar() {
-        guard let item = window?.toolbar?.items.first(where: { $0.itemIdentifier == Self.readToggleID }) else { return }
-        configure(item, isReadMode: documentViewController?.isReadMode ?? false)
-    }
-
-    private func configure(_ item: NSToolbarItem, isReadMode: Bool) {
-        item.label = isReadMode ? "Edit" : "Read"
-        item.toolTip = isReadMode ? "Back to editing (⇧⌘E)" : "Reading mode (⇧⌘E)"
-        item.image = NSImage(
-            systemSymbolName: isReadMode ? "pencil" : "book",
-            accessibilityDescription: item.label
-        )
+        nil
     }
 }
 

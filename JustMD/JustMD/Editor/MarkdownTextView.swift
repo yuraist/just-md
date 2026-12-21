@@ -62,6 +62,51 @@ final class MarkdownTextView: NSTextView {
         needsDisplay = true
     }
 
+    // MARK: - Caret
+
+    // With a line height multiple, NSTextView sizes the caret to the whole
+    // line fragment, so it towers over the text (and over a heading).
+    // Draw it the height of the font at the caret, standing on the baseline.
+    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+        super.drawInsertionPoint(in: fittedInsertionPointRect(rect), color: color, turnedOn: flag)
+    }
+
+    /// `rect` (the system's caret rect) cut to the caret font's ascender and
+    /// descender, on the caret line's baseline.
+    func fittedInsertionPointRect(_ rect: NSRect) -> NSRect {
+        let font = (typingAttributes[.font] as? NSFont) ?? self.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let ascent = font.ascender
+        let height = ceil(ascent - font.descender)
+        guard height < rect.height, let baseline = caretBaseline() else { return rect }
+        var fitted = rect
+        fitted.size.height = height
+        fitted.origin.y = (baseline - ascent).rounded(.down)
+        // Stay inside the line the system picked.
+        fitted.origin.y = min(max(fitted.origin.y, rect.minY), rect.maxY - height)
+        return fitted
+    }
+
+    /// The baseline of the caret's line, in view coordinates.
+    private func caretBaseline() -> CGFloat? {
+        guard let layoutManager, let storage = textStorage, selectedRange().length == 0 else { return nil }
+        let index = selectedRange().location
+        let origin = textContainerOrigin
+        let text = storage.string as NSString
+        // After a final newline the caret sits on the extra line fragment.
+        if index == storage.length, storage.length == 0 || text.character(at: storage.length - 1) == 0x0A {
+            let extra = layoutManager.extraLineFragmentRect
+            guard !extra.isEmpty else { return nil }
+            let font = (typingAttributes[.font] as? NSFont) ?? self.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            return origin.y + extra.maxY + font.descender
+        }
+        let charIndex = min(index, storage.length - 1)
+        let glyph = layoutManager.glyphIndexForCharacter(at: charIndex)
+        guard glyph < layoutManager.numberOfGlyphs else { return nil }
+        let fragment = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let location = layoutManager.location(forGlyphAt: glyph)
+        return origin.y + fragment.minY + location.y
+    }
+
     // MARK: - Structural editing
 
     /// Applies `edit` through the undo stack.

@@ -12,33 +12,25 @@ import AppKit
 import Foundation
 @testable import JustMD
 
-@Suite("Read mode integration")
+@Suite("Single editing mode")
 @MainActor
-struct ReadModeIntegrationTests {
-    @Test("toggling read mode swaps the document view and renders content")
-    func toggleSwapsViews() {
+struct SingleModeIntegrationTests {
+    @Test("the live editor is the only document view")
+    func editorOnly() throws {
         let document = MarkdownDocument()
         document.text = "# Title\n\n| A | B |\n|---|---|\n| 1 | 2 |\n"
         let vc = DocumentViewController(document: document)
         _ = vc.view  // force loadView
+        let scroll = try #require(vc.view as? NSScrollView)
+        #expect(scroll.documentView === vc.textView)
+        #expect(vc.textView?.isEditable == true)
+        #expect(!vc.responds(to: NSSelectorFromString("toggleReadMode:")))
+    }
 
-        let scroll = vc.view as? NSScrollView
-        let editorView = scroll?.documentView
-        #expect(vc.isReadMode == false)
-
-        vc.toggleReadMode(nil)
-        #expect(vc.isReadMode == true)
-        let readView = scroll?.documentView as? NSTextView
-        #expect(readView !== editorView)
-        #expect(readView?.isEditable == false)
-        let rendered = readView?.textStorage?.string ?? ""
-        #expect(rendered.contains("Title"))
-        #expect(!rendered.contains("#"))
-        #expect(!rendered.contains("|"))
-
-        vc.toggleReadMode(nil)
-        #expect(vc.isReadMode == false)
-        #expect(scroll?.documentView === editorView)
+    @Test("the View menu has no Reading Mode item")
+    func noReadingModeMenu() {
+        let items = NSApp.mainMenu?.items.first { $0.title == "View" }?.submenu?.items ?? []
+        #expect(!items.contains { $0.title == "Reading Mode" })
     }
 }
 

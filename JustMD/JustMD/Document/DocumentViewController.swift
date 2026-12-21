@@ -8,10 +8,7 @@ final class DocumentViewController: NSViewController {
     private(set) var textView: MarkdownTextView?
     private var scrollView: NSScrollView?
 
-    static let readModeDidChangeNotification = Notification.Name("com.justmd.readModeDidChange")
-
-    private(set) var isReadMode = false
-    private var readTextView: NSTextView?
+    /// Renders the document for printing.
     private lazy var readRenderer = MarkdownReadRenderer(codeHighlighter: readCodeHighlighter)
     private let readCodeHighlighter = CodeBlockHighlighter()
 
@@ -142,7 +139,7 @@ final class DocumentViewController: NSViewController {
         let available = scrollView.contentView.bounds.width
         let target = CGFloat(PreferencesStore.shared.readingWidth)
         let side = max(Self.minimumSideInset, ((available - target) / 2).rounded(.down))
-        for view in [textView, readTextView].compactMap({ $0 }) where view.textContainerInset.width != side {
+        if let view = textView, view.textContainerInset.width != side {
             view.textContainerInset = NSSize(width: side, height: Self.topInset)
         }
     }
@@ -170,90 +167,10 @@ final class DocumentViewController: NSViewController {
             // A reload is not undoable and must not leave stale undo entries
             // that would re-apply pre-reload text.
             self.document.undoManager?.removeAllActions()
-            if self.isReadMode { self.renderReadView() }
         }
     }
 
-    // MARK: - Read mode
-
-    @objc func toggleReadMode(_ sender: Any?) {
-        setReadMode(!isReadMode)
-    }
-
-    func setReadMode(_ read: Bool) {
-        guard read != isReadMode, let scrollView else { return }
-        isReadMode = read
-        if read {
-            let readView = makeReadTextViewIfNeeded()
-            renderReadView()
-            scrollView.documentView = readView
-            view.window?.makeFirstResponder(readView)
-        } else if let textView {
-            scrollView.documentView = textView
-            view.window?.makeFirstResponder(textView)
-        }
-        NotificationCenter.default.post(name: Self.readModeDidChangeNotification, object: self)
-    }
-
-    private func makeReadTextViewIfNeeded() -> NSTextView {
-        if let readTextView { return readTextView }
-        // Explicit TextKit 1 stack: NSTextTable rendering and our layout
-        // manager chrome (quote bar, HR rule) both live there.
-        let readStorage = NSTextStorage()
-        let layoutManager = MarkdownLayoutManager()
-        readStorage.addLayoutManager(layoutManager)
-        let container = NSTextContainer(size: NSSize(width: 720, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = true
-        container.heightTracksTextView = false
-        layoutManager.addTextContainer(container)
-        let readView = NSTextView(frame: scrollView?.contentView.bounds ?? .zero, textContainer: container)
-        readView.isEditable = false
-        readView.isRichText = true
-        readView.usesFindBar = true
-        readView.textContainerInset = NSSize(width: 40, height: 32)
-        readView.minSize = NSSize(width: 0, height: scrollView?.contentView.bounds.height ?? 0)
-        readView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        readView.isVerticallyResizable = true
-        readView.isHorizontallyResizable = false
-        readView.autoresizingMask = [.width]
-        readView.backgroundColor = textView?.backgroundColor ?? .textBackgroundColor
-        readView.linkTextAttributes = textView?.linkTextAttributes ?? [:]
-        readView.delegate = self
-        self.readTextView = readView
-        applyReadingWidth()
-        return readView
-    }
-
-    /// Read mode: a clicked checkbox flips `[ ]`/`[x]` in the source (through
-    /// the editor, so it is undoable) and the page re-renders in place.
-    private func toggleTask(atLine line: Int) {
-        guard let textView, line >= 1 else { return }
-        let ns = textView.string as NSString
-        var location = 0
-        var current = 1
-        while current < line, location < ns.length {
-            location = NSMaxRange(ns.lineRange(for: NSRange(location: location, length: 0)))
-            current += 1
-        }
-        guard location < ns.length else { return }
-        var dash = location
-        while dash < ns.length, [0x20, 0x09, 0x3E].contains(ns.character(at: dash)) { dash += 1 }
-        guard textView.toggleTaskCheckbox(atDash: dash) else { return }
-        let origin = scrollView?.contentView.bounds.origin
-        renderReadView()
-        if let origin, let scrollView {
-            scrollView.contentView.scroll(to: origin)
-            scrollView.reflectScrolledClipView(scrollView.contentView)
-        }
-    }
-
-    private func renderReadView() {
-        guard let readTextView, let context = storage.highlightContext else { return }
-        readTextView.textStorage?.setAttributedString(renderedDocument(context: context))
-        readTextView.backgroundColor = textView?.backgroundColor ?? readTextView.backgroundColor
-    }
-
-    /// The document rendered for display-only use (Read mode, printing).
+    /// The document rendered for display-only use (printing).
     func renderedDocument(context: HighlightContext) -> NSAttributedString {
         let folder = document.fileURL?.deletingLastPathComponent()
         if let folder {
@@ -323,7 +240,6 @@ final class DocumentViewController: NSViewController {
         if let bg = NSColor.fromHex(palette.background) {
             textView?.backgroundColor = bg
             scrollView?.backgroundColor = bg
-            readTextView?.backgroundColor = bg
         }
         if let accent = NSColor.fromHex(palette.accent) {
             let linkAttributes: [NSAttributedString.Key: Any] = [
@@ -331,15 +247,9 @@ final class DocumentViewController: NSViewController {
                 .underlineStyle: 0
             ]
             textView?.linkTextAttributes = linkAttributes
-            // The read view keeps its own copy; without this a theme change
-            // leaves its links in the previous accent color.
-            readTextView?.linkTextAttributes = linkAttributes
         }
         if let selection = NSColor.fromHex(palette.selection) {
             textView?.selectedTextAttributes = [
-                .backgroundColor: selection
-            ]
-            readTextView?.selectedTextAttributes = [
                 .backgroundColor: selection
             ]
         }
@@ -350,7 +260,6 @@ final class DocumentViewController: NSViewController {
         applyReadingWidth()
         storage.applyHighlightingNow()
         textView?.refreshRenderedBlocks()
-        if isReadMode { renderReadView() }
     }
 
     private func activePalette(for theme: Theme) -> Palette {
@@ -371,32 +280,6 @@ final class DocumentViewController: NSViewController {
             codeFont: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular),
             codeBackground: NSColor(white: 0.95, alpha: 1)
         )
-    }
-}
-
-extension DocumentViewController: NSTextViewDelegate {
-    /// Read-mode links: the "Allow access to folder…" placeholder link asks
-    /// for a folder grant and re-renders; every other link opens normally.
-    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-        if let line = MarkdownReadRenderer.taskLine(fromLink: link) {
-            toggleTask(atLine: line)
-            return true
-        }
-        guard let folder = FolderAccess.folder(fromGrantLink: link) else { return false }
-        FolderAccess.shared.requestGrant(for: folder, from: view.window) { [weak self] granted in
-            guard granted, let self, self.isReadMode else { return }
-            self.renderReadView()
-        }
-        return true
-    }
-}
-
-extension DocumentViewController: NSMenuItemValidation {
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(toggleReadMode(_:)) {
-            menuItem.state = isReadMode ? .on : .off
-        }
-        return true
     }
 }
 

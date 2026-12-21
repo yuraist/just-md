@@ -315,10 +315,10 @@ struct LiveEditorTests {
     }
 }
 
-@Suite("Read mode tasks")
+@Suite("Rendered document tasks")
 @MainActor
-struct ReadModeTaskTests {
-    @Test("checkboxes in Read mode link to their source line")
+struct RenderedTaskTests {
+    @Test("checkboxes in the rendered document link to their source line")
     func taskLinks() throws {
         let context = HighlightContext(
             baseFont: .systemFont(ofSize: 16), textColor: .labelColor, secondaryColor: .secondaryLabelColor,

@@ -2,7 +2,7 @@
 
 A free, open-source Markdown editor for macOS. Open a `.md` file and focus on the text: Markdown markers hide on every line except the one you're editing. Links show their text, lists get real bullets, and horizontal rules become hairlines.
 
-Switch to **Read mode** (⇧⌘E) for rendered tables, checkboxes, and local images. Print the rendered document or save it as a PDF. Your documents stay in ordinary files on your Mac; there is no account, document upload, or sync service.
+There is one mode: tables, checkboxes and local images render right in the editor, and the source shows when the caret enters them. Print the rendered document or save it as a PDF. Your documents stay in ordinary files on your Mac; there is no account, document upload, or sync service.
 
 **[Download on the Mac App Store](https://apps.apple.com/app/id6779422717)** · [Website](https://justmd.nuta.life/) · [Report an issue](https://github.com/yuraist/just-md/issues)
 
@@ -12,14 +12,14 @@ Switch to **Read mode** (⇧⌘E) for rendered tables, checkboxes, and local ima
 
 - Native document windows with autosave, undo, and macOS file versions.
 - Markdown formatting shortcuts, clickable task lists, and code highlighting.
-- Edit and Read modes, printing, and PDF export.
+- One live editing mode, printing, and PDF export.
 - Built-in themes and custom themes you can import and export.
 - Live editing: tables, images, video and PDF thumbnails, checkboxes and bullets render right in the editor; the Markdown source shows only on the line you edit.
-- Lists continue on Return, Tab and Shift-Tab nest items, and checkboxes toggle with a click in both modes.
+- Lists continue on Return, Tab and Shift-Tab nest items, and checkboxes toggle with a click.
 - A sidebar that opens folders and mirrors the files and subfolders on disk: notes show their title, date and a one-line preview, top-level folders become sections, and a picker switches between library folders. New notes, daily journal entries, rename, move and trash act on the real files.
 - Dropped or pasted images and files are copied into an `assets` folder next to the note and linked with a relative path.
 - Front matter, ==highlights==, footnotes, and a word count with reading time.
-- Local images in Read mode, with explicit folder access under the macOS sandbox.
+- Local images in the editor, with explicit folder access under the macOS sandbox.
 
 **Release status:** version 1.0 is available on the App Store (verified September 12, 2026). The `master` branch contains work for 1.1, including an optional newsletter signup and a “Buy me a coffee” in-app purchase for the App Store build. Those additions are not part of the published 1.0 release.
 
