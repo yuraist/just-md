@@ -45,7 +45,7 @@ final class MarkdownDocument: NSDocument {
         info.isHorizontallyCentered = false
         info.isVerticallyCentered = false
         let width = info.imageablePageBounds.width
-        let viewController = windowControllers.first?.contentViewController as? DocumentViewController
+        let viewController = (windowControllers.first as? MarkdownWindowController)?.documentViewController
             ?? DocumentViewController(document: self)
         _ = viewController.view
         let printView = viewController.makePrintView(pageWidth: width)

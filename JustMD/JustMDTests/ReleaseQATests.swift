@@ -75,7 +75,7 @@ struct ReleaseQATests {
         let document = MarkdownDocument()
         document.text = "hello\n"
         document.makeWindowControllers()
-        let vc = try #require(document.windowControllers.first?.contentViewController as? DocumentViewController)
+        let vc = try #require((document.windowControllers.first as? MarkdownWindowController)?.documentViewController)
         _ = vc.view
         let textView = try #require(vc.textView)
         #expect(textView.undoManager === document.undoManager)

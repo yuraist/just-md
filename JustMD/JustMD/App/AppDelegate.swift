@@ -105,6 +105,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         formatMenu.addItem(bold)
         formatMenu.addItem(italic)
+        addFormatItems(to: formatMenu)
 
         // Typography controls. These target AppDelegate directly (rather than
         // flowing through the responder chain) since they mutate global user
@@ -162,6 +163,40 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         mainMenu.insertItem(formatItem, at: editIndex + 1)
     }
 
+    /// Markdown structure and insert commands (first-responder actions on
+    /// the editor).
+    private func addFormatItems(to menu: NSMenu) {
+        func item(_ title: String, _ action: Selector, _ key: String = "",
+                  _ mods: NSEvent.ModifierFlags = .command, tag: Int = 0) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = mods
+            item.tag = tag
+            return item
+        }
+        menu.addItem(item("Strikethrough", #selector(MarkdownTextView.formatStrikethrough(_:)), "x", [.command, .shift]))
+        menu.addItem(item("Highlight", #selector(MarkdownTextView.formatHighlight(_:)), "h", [.command, .shift]))
+        menu.addItem(item("Inline Code", #selector(MarkdownTextView.formatInlineCode(_:)), "c", [.command, .option]))
+        menu.addItem(item("Link", #selector(MarkdownTextView.formatLink(_:)), "k"))
+        menu.addItem(.separator())
+
+        let headingItem = NSMenuItem(title: "Heading", action: nil, keyEquivalent: "")
+        let headings = NSMenu(title: "Heading")
+        for level in 1...6 {
+            headings.addItem(item("Heading \(level)", #selector(MarkdownTextView.formatHeading(_:)), "\(level)", [.command, .option], tag: level))
+        }
+        headingItem.submenu = headings
+        menu.addItem(headingItem)
+        menu.addItem(item("Bulleted List", #selector(MarkdownTextView.formatBulletList(_:)), "l", [.command, .shift]))
+        menu.addItem(item("Numbered List", #selector(MarkdownTextView.formatNumberedList(_:)), "l", [.command, .option]))
+        menu.addItem(item("Task List", #selector(MarkdownTextView.formatTaskList(_:)), "t", [.command, .shift]))
+        menu.addItem(item("Quote", #selector(MarkdownTextView.formatQuote(_:)), "'", .command))
+        menu.addItem(.separator())
+        menu.addItem(item("Insert Image or File…", #selector(MarkdownTextView.insertMediaFile(_:)), "i", [.command, .shift]))
+        menu.addItem(item("Insert Table", #selector(MarkdownTextView.insertTable(_:))))
+        menu.addItem(item("Insert Code Block", #selector(MarkdownTextView.insertCodeBlock(_:)), "c", [.command, .shift, .option]))
+        menu.addItem(item("Insert Horizontal Rule", #selector(MarkdownTextView.insertHorizontalRule(_:))))
+    }
+
     private func installViewMenu() {
         guard let mainMenu = NSApp.mainMenu else { return }
         if !mainMenu.items.contains(where: { $0.title == "View" }) {
@@ -171,25 +206,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let formatIndex = mainMenu.items.firstIndex { $0.title == "Format" } ?? mainMenu.items.count - 1
             mainMenu.insertItem(viewItem, at: formatIndex + 1)
         }
-        installReadingModeMenuItem()
+        installSidebarMenuItem()
         installThemeSubmenu()
     }
 
-    private func installReadingModeMenuItem() {
+    private func installSidebarMenuItem() {
         guard let viewMenu = NSApp.mainMenu?.items.first(where: { $0.title == "View" })?.submenu else { return }
-        if viewMenu.items.contains(where: { $0.title == "Reading Mode" }) { return }
-        let item = NSMenuItem(
-            title: "Reading Mode",
-            action: #selector(DocumentViewController.toggleReadMode(_:)),
-            keyEquivalent: "e"
-        )
-        item.keyEquivalentModifierMask = [.command, .shift]
-        if viewMenu.items.isEmpty {
-            viewMenu.addItem(item)
-        } else {
-            viewMenu.insertItem(item, at: 0)
-        }
-        viewMenu.insertItem(NSMenuItem.separator(), at: 1)
+        let item = NSMenuItem(title: "Hide Sidebar",
+                              action: #selector(MarkdownWindowController.toggleLibrarySidebar(_:)),
+                              keyEquivalent: "s")
+        item.keyEquivalentModifierMask = [.command, .control]
+        let hadItems = !viewMenu.items.isEmpty
+        viewMenu.insertItem(item, at: 0)
+        if hadItems { viewMenu.insertItem(NSMenuItem.separator(), at: 1) }
     }
 
     private func installThemeSubmenu() {
@@ -274,6 +303,61 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         item.target = self
         fileMenu.addItem(NSMenuItem.separator())
         fileMenu.addItem(item)
+
+        // Folder commands, right after File → New.
+        let newIndex = (fileMenu.items.firstIndex { $0.keyEquivalent == "n" && $0.keyEquivalentModifierMask == .command } ?? 0) + 1
+        let newNote = NSMenuItem(title: "New Note in Folder", action: #selector(newNoteInFolder(_:)), keyEquivalent: "n")
+        newNote.keyEquivalentModifierMask = [.command, .option]
+        newNote.target = self
+        let journal = NSMenuItem(title: "New Journal Entry", action: #selector(newJournalEntry(_:)), keyEquivalent: "j")
+        journal.keyEquivalentModifierMask = [.command, .option]
+        journal.target = self
+        let openFolder = NSMenuItem(title: "Open Folder…", action: #selector(openFolder(_:)), keyEquivalent: "o")
+        openFolder.keyEquivalentModifierMask = [.command, .shift]
+        openFolder.target = self
+        let newFolder = NSMenuItem(title: "New Folder", action: #selector(newFolderInFolder(_:)), keyEquivalent: "n")
+        newFolder.keyEquivalentModifierMask = [.command, .shift]
+        newFolder.target = self
+        fileMenu.insertItem(newNote, at: min(newIndex, fileMenu.items.count))
+        fileMenu.insertItem(journal, at: min(newIndex + 1, fileMenu.items.count))
+        fileMenu.insertItem(newFolder, at: min(newIndex + 2, fileMenu.items.count))
+        let openIndex = (fileMenu.items.firstIndex { $0.keyEquivalent == "o" && $0.keyEquivalentModifierMask == .command } ?? newIndex + 2) + 1
+        fileMenu.insertItem(openFolder, at: min(openIndex, fileMenu.items.count))
+    }
+
+    /// The front writing window, or a new folder window.
+    private func libraryWindow() -> MarkdownWindowController {
+        if let controller = NSApp.mainWindow?.windowController as? MarkdownWindowController {
+            return controller
+        }
+        if let controller = NSApp.orderedWindows.lazy.compactMap({ $0.windowController as? MarkdownWindowController }).first {
+            controller.showWindow(nil)
+            return controller
+        }
+        return MarkdownWindowController.showLibraryWindow()
+    }
+
+    @objc func openFolder(_ sender: Any?) {
+        if let controller = NSApp.mainWindow?.windowController as? MarkdownWindowController {
+            controller.openFolderInSidebar(sender)
+            return
+        }
+        LibraryStore.shared.chooseFolder(from: nil) { url in
+            guard url != nil else { return }
+            MarkdownWindowController.showLibraryWindow()
+        }
+    }
+
+    @objc func newNoteInFolder(_ sender: Any?) {
+        libraryWindow().newNoteInLibrary(sender)
+    }
+
+    @objc func newJournalEntry(_ sender: Any?) {
+        libraryWindow().newJournalEntry(sender)
+    }
+
+    @objc func newFolderInFolder(_ sender: Any?) {
+        libraryWindow().newFolderInLibrary(sender)
     }
 
     @objc func showWelcome(_ sender: Any?) {

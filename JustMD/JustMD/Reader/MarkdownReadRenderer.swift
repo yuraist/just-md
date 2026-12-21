@@ -15,9 +15,27 @@ final class MarkdownReadRenderer {
         self.codeHighlighter = codeHighlighter
     }
 
+    // MARK: - Task links
+
+    /// URL scheme of a Read-mode checkbox: clicking it toggles the task on
+    /// that (1-based) source line.
+    static let taskScheme = "justmd-task"
+
+    static func taskLink(line: Int) -> URL? {
+        URL(string: "\(taskScheme)://line/\(line)")
+    }
+
+    nonisolated static func taskLine(fromLink link: Any?) -> Int? {
+        let url: URL?
+        if let u = link as? URL { url = u } else if let s = link as? String { url = URL(string: s) } else { url = nil }
+        guard let url, url.scheme == "justmd-task" else { return nil }
+        return Int(url.lastPathComponent)
+    }
+
     // MARK: - Entry point
 
-    func render(_ source: String, context: HighlightContext, baseURL: URL? = nil) -> NSAttributedString {
+    func render(_ original: String, context: HighlightContext, baseURL: URL? = nil) -> NSAttributedString {
+        let source = FrontMatter.blanked(original)
         let result = NSMutableAttributedString()
         guard !source.isEmpty else { return result }
         lineHeightMultiple = max(1.05, context.lineHeightMultiple)
@@ -61,13 +79,13 @@ final class MarkdownReadRenderer {
         switch cmark_node_get_type(node) {
         case CMARK_NODE_HEADING:
             let level = Int(cmark_node_get_heading_level(node))
-            let size = context.baseFont.pointSize + CGFloat(max(0, 8 - level)) * 2
+            let size = HeadingScale.size(level: level, base: context.baseFont.pointSize)
             let resized = NSFont(descriptor: context.baseFont.fontDescriptor, size: size) ?? context.baseFont
             let headingFont = font(resized, addingTraits: .bold)
             let text = inlineText(of: node, context: context, baseURL: baseURL,
                                   state: InlineState(font: headingFont))
             let style = blockStyle()
-            style.paragraphSpacingBefore = level <= 2 ? 14 : 10
+            style.paragraphSpacingBefore = HeadingScale.spacingBefore(level: level, base: context.baseFont.pointSize)
             append(text, style: style, to: out)
 
         case CMARK_NODE_PARAGRAPH:
@@ -205,9 +223,11 @@ final class MarkdownReadRenderer {
 
             let prefix: String
             var prefixColor = context.accentColor
+            var taskLink: URL?
             if let typeCStr = cmark_node_get_type_string(item), String(cString: typeCStr) == "tasklist" {
                 let checked = cmark_gfm_extensions_get_tasklist_item_checked(item)
                 prefix = checked ? "☑ " : "☐ "
+                taskLink = Self.taskLink(line: Int(cmark_node_get_start_line(item)))
             } else if ordered {
                 prefix = "\(max(startNumber, 1) + index).  "
             } else {
@@ -215,15 +235,18 @@ final class MarkdownReadRenderer {
                 prefixColor = context.secondaryColor
             }
             let prefixWidth = (prefix as NSString).size(withAttributes: [.font: context.baseFont]).width
+            var prefixAttributes: [NSAttributedString.Key: Any] = [.font: context.baseFont, .foregroundColor: prefixColor]
+            if let taskLink {
+                prefixAttributes[.link] = taskLink
+                prefixAttributes[.cursor] = NSCursor.pointingHand
+            }
 
             var innerChild = cmark_node_first_child(item)
             var firstParagraph = true
             // An empty item still produces a line for the bullet.
             if innerChild == nil {
-                let line = NSMutableAttributedString(
-                    string: prefix + "\n",
-                    attributes: [.font: context.baseFont, .foregroundColor: prefixColor]
-                )
+                let line = NSMutableAttributedString(string: prefix, attributes: prefixAttributes)
+                line.append(NSAttributedString(string: "\n", attributes: [.font: context.baseFont]))
                 let style = blockStyle()
                 style.firstLineHeadIndent = baseIndent
                 style.headIndent = baseIndent + prefixWidth
@@ -241,10 +264,7 @@ final class MarkdownReadRenderer {
                                           state: InlineState(font: context.baseFont))
                     let line = NSMutableAttributedString()
                     if firstParagraph {
-                        line.append(NSAttributedString(
-                            string: prefix,
-                            attributes: [.font: context.baseFont, .foregroundColor: prefixColor]
-                        ))
+                        line.append(NSAttributedString(string: prefix, attributes: prefixAttributes))
                     }
                     line.append(text)
                     let style = blockStyle()
@@ -381,7 +401,7 @@ final class MarkdownReadRenderer {
             switch cmark_node_get_type(node) {
             case CMARK_NODE_TEXT:
                 if let literal = cmark_node_get_literal(node) {
-                    out.append(text(String(cString: literal), state: state, context: context))
+                    out.append(highlightedText(String(cString: literal), state: state, context: context))
                 }
             case CMARK_NODE_SOFTBREAK:
                 out.append(text(" ", state: state, context: context))
@@ -467,7 +487,22 @@ final class MarkdownReadRenderer {
         }
 
         if !urlString.isEmpty,
-           let url = URL(string: urlString, relativeTo: baseURL),
+           let url = InlineBlockRenderer.resolve(urlString, baseURL: baseURL), url.isFileURL,
+           MediaKind.of(pathExtension: url.pathExtension) != .image {
+            // Video, audio, PDF and other embeds: a link that opens the file.
+            var s = state
+            s.link = url
+            let symbol: String
+            switch MediaKind.of(pathExtension: url.pathExtension) {
+            case .video: symbol = "▶︎"
+            case .audio: symbol = "♪"
+            default: symbol = "📄"
+            }
+            let label = alt.isEmpty ? (url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent) : alt
+            return text("\(symbol) \(label)", state: s, context: context)
+        }
+        if !urlString.isEmpty,
+           let url = InlineBlockRenderer.resolve(urlString, baseURL: baseURL),
            url.isFileURL,
            let nsImage = NSImage(contentsOf: url) {
             let attachment = NSTextAttachment()
@@ -501,6 +536,30 @@ final class MarkdownReadRenderer {
             placeholder.append(text("Allow access to folder…", state: link, context: context))
         }
         return placeholder
+    }
+
+    /// Plain text with `==highlights==` rendered as marked text.
+    private func highlightedText(_ string: String, state: InlineState, context: HighlightContext) -> NSAttributedString {
+        let ns = string as NSString
+        let matches = HighlightMarks.matches(in: ns, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return text(string, state: state, context: context) }
+        let out = NSMutableAttributedString()
+        var cursor = 0
+        for match in matches {
+            if match.range.location > cursor {
+                out.append(text(ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor)),
+                                state: state, context: context))
+            }
+            let marked = NSMutableAttributedString(attributedString: text(ns.substring(with: match.content), state: state, context: context))
+            marked.addAttribute(.backgroundColor, value: context.accentColor.withAlphaComponent(0.22),
+                                range: NSRange(location: 0, length: marked.length))
+            out.append(marked)
+            cursor = NSMaxRange(match.range)
+        }
+        if cursor < ns.length {
+            out.append(text(ns.substring(from: cursor), state: state, context: context))
+        }
+        return out
     }
 
     // MARK: - Helpers

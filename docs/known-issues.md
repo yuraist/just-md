@@ -68,22 +68,10 @@ settings were checked live; the regressions found are pinned by
 
 ## Open (none block 1.0)
 
-### Inline images in the editor
+### Remote images in Read mode
 
-`![alt](path)` shows as dimmed raw markdown in Edit mode. Read mode renders
-local images inline once the document's folder is allowed (the placeholder
-offers the grant); remote URLs fall back to dimmed alt text.
-
-**Next step:** async download/cache for remote images in Read mode; editor-mode
-inline rendering still needs a character-substitution mechanism (TextKit 2
-custom fragment or display-string mapping).
-
-### Hidden fence lines keep their height
-
-A fenced code block's opening and closing fence lines are hidden off the
-active paragraph but still occupy a (code-height) line each, so a code block
-reads with a blank line above and below. Collapsing them needs per-line
-height control that attribute styling can't express in TextKit 1.
+The editor loads remote images asynchronously; Read mode still shows the alt
+text for remote URLs.
 
 ### Indented (4-space) code blocks
 
@@ -100,8 +88,8 @@ on ~100KB+ files.
 
 ### Table editing ergonomics
 
-Editor mode shows raw pipes (dimmed, mono). No auto-formatting of column
-widths, no Tab-to-next-cell. Read mode renders the true grid.
+Tables render as a grid in the editor and show their source while the caret
+is inside. There is no auto-formatting of column widths and no Tab-to-next-cell.
 
 ### IME / marked-text styling
 

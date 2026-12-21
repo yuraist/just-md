@@ -69,29 +69,12 @@ struct AppStoreScreenshots {
         // editing pitch in a single image.
         view.setSelectedRange(NSRange(location: 3, length: 0))
         view.layoutManager?.ensureLayout(for: view.textContainer!)
-        try renderShot(content: view, toolbarSymbol: "book", filename: "appstore-1-editor.png")
-    }
-
-    @Test("read mode window screenshot")
-    func readModeScreenshot() throws {
-        let rendered = MarkdownReadRenderer().render(Self.demo, context: makeContext())
-        let storage = NSTextStorage()
-        let layoutManager = MarkdownLayoutManager()
-        storage.addLayoutManager(layoutManager)
-        let container = NSTextContainer(size: NSSize(width: 980, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = true
-        layoutManager.addTextContainer(container)
-        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 1060, height: 716), textContainer: container)
-        view.isEditable = false
-        view.textContainerInset = NSSize(width: 40, height: 32)
-        storage.setAttributedString(rendered)
-        layoutManager.ensureLayout(for: container)
-        try renderShot(content: view, toolbarSymbol: "pencil", filename: "appstore-2-read.png")
+        try renderShot(content: view, toolbarSymbol: nil, filename: "appstore-1-editor.png")
     }
 
     // MARK: - Compositor
 
-    private func renderShot(content: NSView, toolbarSymbol: String, filename: String) throws {
+    private func renderShot(content: NSView, toolbarSymbol: String?, filename: String) throws {
         content.appearance = NSAppearance(named: .aqua)
         let contentRep = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
         content.cacheDisplay(in: content.bounds, to: contentRep)
@@ -161,8 +144,8 @@ struct AppStoreScreenshots {
             NSBezierPath(ovalIn: NSRect(x: cx - 12, y: lightY - 12, width: 24, height: 24)).fill()
         }
 
-        // Read/Edit toggle in the toolbar corner, like the real window.
-        if let symbol = NSImage(
+        // A toolbar symbol in the corner, when the shot has one.
+        if let toolbarSymbol, let symbol = NSImage(
             systemSymbolName: toolbarSymbol, accessibilityDescription: nil
         )?.withSymbolConfiguration(.init(pointSize: 30, weight: .regular)) {
             let tinted = NSImage(size: symbol.size, flipped: false) { rect in

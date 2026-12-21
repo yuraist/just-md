@@ -15,6 +15,8 @@ struct WelcomeView: View {
     let onOpen: () -> Void
     let onOpenURL: (URL) -> Void
     var onSupport: (() -> Void)? = nil
+    var onOpenFolder: (() -> Void)? = nil
+    var onOpenFolderURL: ((URL) -> Void)? = nil
 
     @State private var recents: [URL] = []
     @State private var isDropTargeted: Bool = false
@@ -27,7 +29,10 @@ struct WelcomeView: View {
 
             HStack(spacing: 16) {
                 actionButton("New", systemImage: "doc.text", action: onNew)
-                actionButton("Open", systemImage: "folder", action: onOpen)
+                actionButton("Open", systemImage: "doc", action: onOpen)
+                if let onOpenFolder {
+                    actionButton("Open Folder", systemImage: "folder", action: onOpenFolder)
+                }
                 dropZone
             }
 
@@ -43,7 +48,7 @@ struct WelcomeView: View {
             }
         }
         .padding(40)
-        .frame(minWidth: 520, minHeight: 360)
+        .frame(minWidth: 660, minHeight: 360)
         .onAppear { reloadRecents() }
         // The window stays alive between showings, so `onAppear` fires once;
         // refresh whenever it comes back to the front.
@@ -89,7 +94,9 @@ struct WelcomeView: View {
         for provider in providers {
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
-                if ["md", "markdown", "mdown", "mkd"].contains(url.pathExtension.lowercased()) {
+                if url.hasDirectoryPath, let onOpenFolderURL = self.onOpenFolderURL {
+                    DispatchQueue.main.async { onOpenFolderURL(url) }
+                } else if ["md", "markdown", "mdown", "mkd"].contains(url.pathExtension.lowercased()) {
                     DispatchQueue.main.async {
                         self.onOpenURL(url)
                     }

@@ -8,10 +8,7 @@ final class DocumentViewController: NSViewController {
     private(set) var textView: MarkdownTextView?
     private var scrollView: NSScrollView?
 
-    static let readModeDidChangeNotification = Notification.Name("com.justmd.readModeDidChange")
-
-    private(set) var isReadMode = false
-    private var readTextView: NSTextView?
+    /// Renders the document for printing.
     private lazy var readRenderer = MarkdownReadRenderer(codeHighlighter: readCodeHighlighter)
     private let readCodeHighlighter = CodeBlockHighlighter()
 
@@ -45,6 +42,11 @@ final class DocumentViewController: NSViewController {
         storage.highlightContext = makeContext()
 
         let textView = MarkdownTextView(storage: storage)
+        textView.documentURLProvider = { [weak document] in document?.fileURL }
+        textView.blockRenderer.context = storage.highlightContext
+        if let folder = document.fileURL?.deletingLastPathComponent() {
+            FolderAccess.shared.activateGrant(for: folder)
+        }
         textView.frame = scroll.contentView.bounds
         textView.minSize = NSSize(width: 0, height: scroll.contentView.bounds.height)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -100,6 +102,30 @@ final class DocumentViewController: NSViewController {
         )
 
         rebuildContext()
+        updateStatistics()
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        updateStatistics()
+    }
+
+    // MARK: - Word count
+
+    private var statisticsWork: DispatchWorkItem?
+
+    fileprivate func scheduleStatisticsUpdate() {
+        statisticsWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.updateStatistics() }
+        statisticsWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
+
+    /// Tells the window the note changed, so the sidebar row and the window
+    /// title follow the first heading without waiting for a save.
+    private func updateStatistics() {
+        guard let controller = view.window?.windowController as? MarkdownWindowController else { return }
+        controller.noteTextDidChange(self)
     }
 
     @objc private func contentFrameDidChange() {
@@ -113,7 +139,7 @@ final class DocumentViewController: NSViewController {
         let available = scrollView.contentView.bounds.width
         let target = CGFloat(PreferencesStore.shared.readingWidth)
         let side = max(Self.minimumSideInset, ((available - target) / 2).rounded(.down))
-        for view in [textView, readTextView].compactMap({ $0 }) where view.textContainerInset.width != side {
+        if let view = textView, view.textContainerInset.width != side {
             view.textContainerInset = NSSize(width: side, height: Self.topInset)
         }
     }
@@ -141,67 +167,10 @@ final class DocumentViewController: NSViewController {
             // A reload is not undoable and must not leave stale undo entries
             // that would re-apply pre-reload text.
             self.document.undoManager?.removeAllActions()
-            if self.isReadMode { self.renderReadView() }
         }
     }
 
-    // MARK: - Read mode
-
-    @objc func toggleReadMode(_ sender: Any?) {
-        setReadMode(!isReadMode)
-    }
-
-    func setReadMode(_ read: Bool) {
-        guard read != isReadMode, let scrollView else { return }
-        isReadMode = read
-        if read {
-            let readView = makeReadTextViewIfNeeded()
-            renderReadView()
-            scrollView.documentView = readView
-            view.window?.makeFirstResponder(readView)
-        } else if let textView {
-            scrollView.documentView = textView
-            view.window?.makeFirstResponder(textView)
-        }
-        NotificationCenter.default.post(name: Self.readModeDidChangeNotification, object: self)
-    }
-
-    private func makeReadTextViewIfNeeded() -> NSTextView {
-        if let readTextView { return readTextView }
-        // Explicit TextKit 1 stack: NSTextTable rendering and our layout
-        // manager chrome (quote bar, HR rule) both live there.
-        let readStorage = NSTextStorage()
-        let layoutManager = MarkdownLayoutManager()
-        readStorage.addLayoutManager(layoutManager)
-        let container = NSTextContainer(size: NSSize(width: 720, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = true
-        container.heightTracksTextView = false
-        layoutManager.addTextContainer(container)
-        let readView = NSTextView(frame: scrollView?.contentView.bounds ?? .zero, textContainer: container)
-        readView.isEditable = false
-        readView.isRichText = true
-        readView.usesFindBar = true
-        readView.textContainerInset = NSSize(width: 40, height: 32)
-        readView.minSize = NSSize(width: 0, height: scrollView?.contentView.bounds.height ?? 0)
-        readView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        readView.isVerticallyResizable = true
-        readView.isHorizontallyResizable = false
-        readView.autoresizingMask = [.width]
-        readView.backgroundColor = textView?.backgroundColor ?? .textBackgroundColor
-        readView.linkTextAttributes = textView?.linkTextAttributes ?? [:]
-        readView.delegate = self
-        self.readTextView = readView
-        applyReadingWidth()
-        return readView
-    }
-
-    private func renderReadView() {
-        guard let readTextView, let context = storage.highlightContext else { return }
-        readTextView.textStorage?.setAttributedString(renderedDocument(context: context))
-        readTextView.backgroundColor = textView?.backgroundColor ?? readTextView.backgroundColor
-    }
-
-    /// The document rendered for display-only use (Read mode, printing).
+    /// The document rendered for display-only use (printing).
     func renderedDocument(context: HighlightContext) -> NSAttributedString {
         let folder = document.fileURL?.deletingLastPathComponent()
         if let folder {
@@ -271,7 +240,6 @@ final class DocumentViewController: NSViewController {
         if let bg = NSColor.fromHex(palette.background) {
             textView?.backgroundColor = bg
             scrollView?.backgroundColor = bg
-            readTextView?.backgroundColor = bg
         }
         if let accent = NSColor.fromHex(palette.accent) {
             let linkAttributes: [NSAttributedString.Key: Any] = [
@@ -279,21 +247,19 @@ final class DocumentViewController: NSViewController {
                 .underlineStyle: 0
             ]
             textView?.linkTextAttributes = linkAttributes
-            // The read view keeps its own copy; without this a theme change
-            // leaves its links in the previous accent color.
-            readTextView?.linkTextAttributes = linkAttributes
         }
         if let selection = NSColor.fromHex(palette.selection) {
             textView?.selectedTextAttributes = [
                 .backgroundColor: selection
             ]
-            readTextView?.selectedTextAttributes = [
-                .backgroundColor: selection
-            ]
         }
+        if let accent = NSColor.fromHex(palette.accent) {
+            textView?.insertionPointColor = accent
+        }
+        textView?.blockRenderer.context = storage.highlightContext
         applyReadingWidth()
         storage.applyHighlightingNow()
-        if isReadMode { renderReadView() }
+        textView?.refreshRenderedBlocks()
     }
 
     private func activePalette(for theme: Theme) -> Palette {
@@ -317,28 +283,6 @@ final class DocumentViewController: NSViewController {
     }
 }
 
-extension DocumentViewController: NSTextViewDelegate {
-    /// Read-mode links: the "Allow access to folder…" placeholder link asks
-    /// for a folder grant and re-renders; every other link opens normally.
-    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-        guard let folder = FolderAccess.folder(fromGrantLink: link) else { return false }
-        FolderAccess.shared.requestGrant(for: folder, from: view.window) { [weak self] granted in
-            guard granted, let self, self.isReadMode else { return }
-            self.renderReadView()
-        }
-        return true
-    }
-}
-
-extension DocumentViewController: NSMenuItemValidation {
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(toggleReadMode(_:)) {
-            menuItem.state = isReadMode ? .on : .off
-        }
-        return true
-    }
-}
-
 extension DocumentViewController: NSTextStorageDelegate {
     nonisolated func textStorage(
         _ textStorage: NSTextStorage,
@@ -351,6 +295,7 @@ extension DocumentViewController: NSTextStorageDelegate {
         // The delegate is invoked on the main thread inside processEditing.
         MainActor.assumeIsolated {
             self.document.text = snapshot
+            self.scheduleStatisticsUpdate()
             // Change counting is left to the document's undo manager (the text
             // view registers every edit there, so ⌘Z back to the saved state
             // reads as clean). An explicit changeDone here would make every

@@ -128,27 +128,28 @@ struct SyntaxHighlighterTests {
         #expect(s.attribute(MarkdownAttribute.blockQuote, at: 4, effectiveRange: nil) as? Bool == true)
     }
 
-    @Test("code fence lines carry no background band")
+    @Test("code blocks are tagged for the rounded panel, fences are marked")
     func fenceNoBackground() {
         let s = storage("```swift\nlet x = 1\n```")
         let h = SyntaxHighlighter(parser: MarkdownParser())
         h.apply(to: s, context: makeContext())
         #expect(s.attribute(.backgroundColor, at: 0, effectiveRange: nil) == nil)
+        #expect(s.attribute(MarkdownAttribute.codeFence, at: 0, effectiveRange: nil) != nil)
         let contentLoc = ("```swift\n" as NSString).length + 1
-        #expect(s.attribute(.backgroundColor, at: contentLoc, effectiveRange: nil) != nil)
+        #expect(s.attribute(MarkdownAttribute.codeBlock, at: contentLoc, effectiveRange: nil) != nil)
     }
 
-    @Test("table pipes are dimmed but not hidden")
+    @Test("tables become a rendered block whose source hides off the caret")
     func tablePipesDimmed() {
-        let s = storage("| A | B |\n|---|---|\n| 1 | 2 |")
+        let text = "| A | B |\n|---|---|\n| 1 | 2 |"
+        let s = storage(text)
         let h = SyntaxHighlighter(parser: MarkdownParser())
         h.apply(to: s, context: makeContext())
-        let pipeColor = s.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-        #expect(pipeColor == NSColor.secondaryLabelColor)
-        #expect(s.attribute(MarkdownAttribute.marker, at: 0, effectiveRange: nil) as? Bool != true)
-        // Cell content keeps the text color.
-        let cellColor = s.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor
-        #expect(cellColor == NSColor.labelColor)
+        let block = s.attribute(MarkdownAttribute.renderedBlock, at: 0, effectiveRange: nil) as? RenderedBlock
+        #expect(block?.kind == .table)
+        #expect(block?.source == text)
+        #expect(s.attribute(MarkdownAttribute.marker, at: 0, effectiveRange: nil) as? Bool == true)
+        #expect(s.attribute(MarkdownAttribute.marker, at: 2, effectiveRange: nil) as? Bool == true)
     }
 
     @Test("bold inside a list item renders bold with hidden markers")
