@@ -331,9 +331,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let openFolder = NSMenuItem(title: "Open Folder…", action: #selector(openFolder(_:)), keyEquivalent: "o")
         openFolder.keyEquivalentModifierMask = [.command, .shift]
         openFolder.target = self
+        let newFolder = NSMenuItem(title: "New Folder", action: #selector(newFolderInFolder(_:)), keyEquivalent: "n")
+        newFolder.keyEquivalentModifierMask = [.command, .shift]
+        newFolder.target = self
         fileMenu.insertItem(newNote, at: min(newIndex, fileMenu.items.count))
         fileMenu.insertItem(journal, at: min(newIndex + 1, fileMenu.items.count))
-        let openIndex = (fileMenu.items.firstIndex { $0.keyEquivalent == "o" && $0.keyEquivalentModifierMask == .command } ?? newIndex + 1) + 1
+        fileMenu.insertItem(newFolder, at: min(newIndex + 2, fileMenu.items.count))
+        let openIndex = (fileMenu.items.firstIndex { $0.keyEquivalent == "o" && $0.keyEquivalentModifierMask == .command } ?? newIndex + 2) + 1
         fileMenu.insertItem(openFolder, at: min(openIndex, fileMenu.items.count))
     }
 
@@ -366,6 +370,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func newJournalEntry(_ sender: Any?) {
         libraryWindow().newJournalEntry(sender)
+    }
+
+    @objc func newFolderInFolder(_ sender: Any?) {
+        libraryWindow().newFolderInLibrary(sender)
     }
 
     @objc func showWelcome(_ sender: Any?) {

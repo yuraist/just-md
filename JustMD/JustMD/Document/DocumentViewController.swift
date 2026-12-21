@@ -124,12 +124,11 @@ final class DocumentViewController: NSViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
-    /// Word count and reading time as the window subtitle.
+    /// Tells the window the note changed, so the sidebar row and the window
+    /// title follow the first heading without waiting for a save.
     private func updateStatistics() {
-        guard let window = view.window,
-              (window.windowController as? MarkdownWindowController)?.documentViewController === self else { return }
-        let stats = TextStatistics(markdown: document.text)
-        window.subtitle = stats.summary
+        guard let controller = view.window?.windowController as? MarkdownWindowController else { return }
+        controller.noteTextDidChange(self)
     }
 
     @objc private func contentFrameDidChange() {

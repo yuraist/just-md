@@ -5,7 +5,7 @@ A minimalist native macOS markdown editor. Like Microsoft Word, but for markdown
 ## What it does
 
 - **Open `.md` files.** Double-click in Finder, drag onto the app, or use `File → Open`. Also `.markdown`, `.mdown`, `.mkd`.
-- **One window per file, with an optional library sidebar.** `File → Open Folder…` (`⇧⌘O`) adds a folder to the sidebar, which mirrors the real folders and files on disk and follows changes made in Finder. Clicking a note opens it in the same window. New notes, daily journal entries (`⌥⌘J`, named `yyyy-MM-dd.md`), folders, rename, drag-to-move and Move to Trash all act on the real files. `⌃⌘S` hides the sidebar.
+- **One window per file, with an optional library sidebar.** `File → Open Folder…` (`⇧⌘O`) adds a folder to the sidebar, which mirrors the real folders and files on disk and follows changes made in Finder. One library folder shows at a time; the picker at the top of the sidebar switches between them. Each note is a two-line row with its title (from the first heading), a relative date and a one-line preview. Top-level folders become section headers, deeper folders are rows you expand, and journal folders (`Journal/yyyy/MM/`) list the current month first, with month folders shown by name. Clicking a note opens it in the same window, and the window title shows the note's title and its folder. New notes, daily journal entries (`⌥⌘J`, named `yyyy-MM-dd.md`, placed in `Journal/yyyy/MM/` when the library has a `Journal` folder), folders, rename (Return), drag-to-move and Move to Trash (`⌘⌫`) all act on the real files. Notes sort by date modified by default. `⌃⌘S` hides the sidebar.
 - **Autosaves.** Edits persist automatically — no `⌘S` required. File versions work via `File → Revert To ▸`.
 - **Renders markdown inline, in one mode.** Headings, bold, italic, strikethrough, ==highlights==, links, footnotes, inline code, fenced code blocks with syntax highlighting, lists, blockquotes and front matter are styled as you type. Tables and images render as real tables and pictures in the editor; the source appears when the caret enters them. Checkboxes and bullets always render, and a click toggles a checkbox.
 - **List editing.** Return continues a list, task list, numbered list or quote; Return on an empty item ends the list or outdents it; Tab and Shift-Tab nest items.
@@ -52,6 +52,11 @@ These are intentional MVP trade-offs. Some may ship in future versions, but the 
 | `⇧⌘E` | Reading mode |
 | `⌘F` | Find |
 | `⌘P` | Print / Save as PDF |
+| `⇧⌘O` | Open Folder in the sidebar |
+| `⌥⌘J` | New journal entry |
+| `⌃⌘S` | Show or hide the sidebar |
+| Return (sidebar) | Rename the selected note or folder |
+| `⌘⌫` (sidebar) | Move the selected item to the Trash |
 
 ## File formats
 

@@ -47,7 +47,7 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         sidebar.delegate = self
         sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
-        sidebarItem.minimumThickness = 180
+        sidebarItem.minimumThickness = 240
         sidebarItem.maximumThickness = 420
         sidebarItem.canCollapse = true
         sidebarItem.isCollapsed = UserDefaults.standard.object(forKey: Self.sidebarVisibleKey) as? Bool == false
@@ -57,8 +57,14 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSW
         contentItem = NSSplitViewItem(viewController: placeholder)
         contentItem.minimumThickness = 320
         splitViewController.addSplitViewItem(contentItem)
+        let hasSavedWidth = UserDefaults.standard.object(forKey: "NSSplitView Subview Frames com.justmd.split") != nil
         splitViewController.splitView.autosaveName = "com.justmd.split"
         self.contentViewController = splitViewController
+        if !hasSavedWidth {
+            // Design B: 310 pt by default; the autosave keeps the user's width after that.
+            splitViewController.splitView.layoutSubtreeIfNeeded()
+            splitViewController.splitView.setPosition(310, ofDividerAt: 0)
+        }
 
         let toolbar = NSToolbar(identifier: "com.justmd.document-toolbar")
         toolbar.delegate = self
@@ -79,6 +85,18 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSW
             name: DocumentViewController.readModeDidChangeNotification,
             object: nil
         )
+        // Adding or removing a library folder changes the subtitle (and,
+        // for a note that joins a library, the title).
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(libraryRootsDidChange(_:)),
+            name: LibraryStore.rootsDidChangeNotification,
+            object: nil
+        )
+    }
+
+    @objc private func libraryRootsDidChange(_ note: Notification) {
+        updateTitle()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -110,7 +128,52 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     func windowWillClose(_ notification: Notification) {
         UserDefaults.standard.set(!sidebarItem.isCollapsed, forKey: Self.sidebarVisibleKey)
+        if let url = (document as? NSDocument)?.fileURL { NoteMetadataCache.shared.setLive(nil, for: url) }
         Self.openControllers.remove(self)
+    }
+
+    // MARK: - Title
+
+    /// The note's title (its first heading) while it is being edited.
+    private var liveTitle: String?
+
+    override func synchronizeWindowTitleWithDocumentName() {
+        super.synchronizeWindowTitleWithDocumentName()
+        updateTitle()
+    }
+
+    /// Title: the note's title. Subtitle: its folder inside the library,
+    /// e.g. "Journal/2026/12" (none at the top level or outside the library).
+    private func updateTitle() {
+        guard let window, let document = document as? MarkdownDocument else { return }
+        let parts = Self.titleParts(for: document.fileURL, text: document.text, liveTitle: liveTitle,
+                                    library: LibraryStore.shared)
+        window.title = parts.title.isEmpty ? (document.displayName as NSString).deletingPathExtension : parts.title
+        window.subtitle = parts.subtitle
+    }
+
+    static func titleParts(for url: URL?, text: String, liveTitle: String?, library: LibraryStore) -> (title: String, subtitle: String) {
+        guard let url else { return ("", "") }
+        guard let root = library.root(containing: url) else {
+            return (LibraryListing.displayName(for: url, isDirectory: false), "")
+        }
+        let title = liveTitle ?? NoteMetadata.parse(text, url: url, modified: Date()).title
+        let folder = url.deletingLastPathComponent().standardizedFileURL.pathComponents
+        let rootComponents = root.standardizedFileURL.pathComponents
+        let relative = folder.dropFirst(rootComponents.count).joined(separator: "/")
+        return (title, relative)
+    }
+
+    /// The open note's text changed (debounced): refresh its row and the title.
+    func noteTextDidChange(_ controller: DocumentViewController) {
+        guard controller === documentViewController, let url = controller.document.fileURL else {
+            updateTitle()
+            return
+        }
+        let metadata = NoteMetadata.parse(controller.document.text, url: url, modified: Date())
+        NoteMetadataCache.shared.setLive(metadata, for: url)
+        liveTitle = metadata.title
+        updateTitle()
     }
 
     // MARK: - Showing a note
@@ -158,6 +221,8 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSW
             return
         }
         let old = document as? MarkdownDocument
+        if let url = old?.fileURL { NoteMetadataCache.shared.setLive(nil, for: url) }
+        liveTitle = nil
         old?.removeWindowController(self)
         newDocument.addWindowController(self)
         install(newDocument)
@@ -202,6 +267,11 @@ final class MarkdownWindowController: NSWindowController, NSToolbarDelegate, NSW
     @objc func newJournalEntry(_ sender: Any?) {
         if sidebarItem.isCollapsed { sidebarItem.isCollapsed = false }
         sidebar.newJournalEntry(sender)
+    }
+
+    @objc func newFolderInLibrary(_ sender: Any?) {
+        if sidebarItem.isCollapsed { sidebarItem.isCollapsed = false }
+        sidebar.newFolder(sender)
     }
 
     @objc func openFolderInSidebar(_ sender: Any?) {

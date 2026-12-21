@@ -16,7 +16,7 @@ Switch to **Read mode** (⇧⌘E) for rendered tables, checkboxes, and local ima
 - Built-in themes and custom themes you can import and export.
 - Live editing: tables, images, video and PDF thumbnails, checkboxes and bullets render right in the editor; the Markdown source shows only on the line you edit.
 - Lists continue on Return, Tab and Shift-Tab nest items, and checkboxes toggle with a click in both modes.
-- A sidebar that opens folders and mirrors the files and subfolders on disk, with new notes, daily journal entries, rename, move and trash.
+- A sidebar that opens folders and mirrors the files and subfolders on disk: notes show their title, date and a one-line preview, top-level folders become sections, and a picker switches between library folders. New notes, daily journal entries, rename, move and trash act on the real files.
 - Dropped or pasted images and files are copied into an `assets` folder next to the note and linked with a relative path.
 - Front matter, ==highlights==, footnotes, and a word count with reading time.
 - Local images in Read mode, with explicit folder access under the macOS sandbox.

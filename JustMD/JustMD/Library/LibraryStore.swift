@@ -58,10 +58,10 @@ final class LibraryStore {
         panel.allowsMultipleSelection = false
         panel.prompt = "Open"
         panel.message = "Choose a folder of notes. JustMD shows its files and subfolders in the sidebar."
-        let handler: (NSApplication.ModalResponse) -> Void = { response in
+        let handler: (NSApplication.ModalResponse) -> Void = { [self] response in
             MainActor.assumeIsolated {
                 guard response == .OK, let url = panel.url else { completion(nil); return }
-                LibraryStore.shared.add(url)
+                self.add(url)
                 completion(url)
             }
         }
